@@ -8,7 +8,7 @@
 // pathsOf() hides the difference, and any edit writes the row back in the new
 // shape.
 
-import * as db from './db.js?v=f14419c1';
+import * as db from './db.js?v=19d06758';
 
 const MAX = 6;
 

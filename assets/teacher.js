@@ -1,6 +1,7 @@
-import * as db from './db.js?v=f14419c1';
-import * as assign from './assign.js?v=f14419c1';
-import * as photos from './photos.js?v=f14419c1';
+import * as db from './db.js?v=19d06758';
+import * as assign from './assign.js?v=19d06758';
+import * as photos from './photos.js?v=19d06758';
+import * as pdf from './pdf.js?v=19d06758';
 
 const B = 'data/bank/';
 const LEVEL = { easy: '简单', medium: '中等', hard: '困难' };
@@ -14,6 +15,7 @@ let students = [];
 let rows = [];
 let sets = [];
 let recFilter = 'all';   // all | set | own - which records the student detail lists
+let wrongOnly = false;   // narrow those to the ones they got wrong
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c =>
@@ -170,10 +172,17 @@ function showStudent(id) {
         `<span class="badge g">${REASON_LABEL[k] || k} ×${n}</span>`).join('')}</div>` : ''}
 
     <h3 style="font-size:14px;margin:16px 0 6px">练习记录</h3>
-    <div class="chips" style="margin-bottom:8px">${[['all', '全部'], ['set', '作业'], ['own', '自练']].map(([k, v]) =>
-      `<button class="chip" data-rf="${k}" aria-pressed="${recFilter === k}">${v}<b>${
-        k === 'all' ? mine.length : mine.filter(r => (setOf(r) != null) === (k === 'set')).length}</b></button>`).join('')}</div>
-    ${mine.filter(r => recFilter === 'all' || (setOf(r) != null) === (recFilter === 'set')).slice(0, 40).map(r => {
+    <div class="row" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
+      <div class="chips" style="margin:0">${[['all', '全部'], ['set', '作业'], ['own', '自练']].map(([k, v]) =>
+        `<button class="chip" data-rf="${k}" aria-pressed="${recFilter === k}">${v}<b>${
+          k === 'all' ? mine.length : mine.filter(r => (setOf(r) != null) === (k === 'set')).length}</b></button>`).join('')}</div>
+      <span class="spacer"></span>
+      <button class="chip" data-wrongonly aria-pressed="${wrongOnly}">只要错题</button>
+      <button class="plain" data-export="pdf">导出 PDF</button>
+      <button class="plain" data-export="csv">导出表格</button>
+    </div>
+    ${shown(mine).length > 40 ? `<p class="hint" style="margin:0 0 6px">下面只列最近 40 条，导出的是全部 ${shown(mine).length} 条</p>` : ''}
+    ${shown(mine).slice(0, 40).map(r => {
       const q = DATA.questions.find(x => x.id === r.question_id);
       const set = setOf(r);
       return `<details class="qitem" style="margin-left:0">
@@ -199,6 +208,94 @@ function showStudent(id) {
   }
   for (const b of $('detail').querySelectorAll('[data-rf]')) {
     b.onclick = () => { recFilter = b.dataset.rf; showStudent(id); };
+  }
+  $('detail').querySelector('[data-wrongonly]').onclick = () => {
+    wrongOnly = !wrongOnly;
+    showStudent(id);
+  };
+  for (const b of $('detail').querySelectorAll('[data-export]')) {
+    b.onclick = () => exportRecords(b, s, shown(mine));
+  }
+}
+
+// Which records the list shows and the export writes - the same set, so what
+// you see is what you get.
+function shown(mine) {
+  return mine.filter(r =>
+    (recFilter === 'all' || (setOf(r) != null) === (recFilter === 'set'))
+    && (!wrongOnly || r.result !== 'correct'));
+}
+
+// The record as paper or as a spreadsheet: what was asked, what they put,
+// what it should have been.
+const sourceOf = r => setOf(r)?.title || '自练';
+const reasonsOf = r => (r.reasons || []).map(k =>
+  k === 'other' && r.reason_note ? '其他：' + r.reason_note : (REASON_LABEL[k] || k)).join('、');
+
+async function exportRecords(btn, s, list) {
+  if (!list.length) return toast('这个筛选下没有记录');
+  const kind = btn.dataset.export;
+  const name = `${s.display_name} 练习记录 ${new Date().toISOString().slice(0, 10)}`;
+  const was = btn.textContent;
+  btn.disabled = true;
+  try {
+    if (kind === 'csv') {
+      pdf.saveCsv(`${name}.csv`,
+        ['日期', '来源', '领域', '知识点', '难度', '题型', '他填的', '正确答案', '结果', '错因', '题目ID'],
+        list.map(r => {
+          const q = DATA.questions.find(x => x.id === r.question_id);
+          return [
+            new Date(r.created_at).toLocaleString('zh-CN'),
+            sourceOf(r),
+            q ? (DATA.domains.find(x => x.id === q.d)?.name || q.d) : '',
+            q ? (DATA.skills[q.s]?.name || q.s) : '',
+            q ? (LEVEL[q.x] || q.x) : '',
+            q ? (q.t === 'mcq' ? '选择题' : '填空题') : '',
+            r.note || '',
+            q ? q.a : '',
+            r.result === 'correct' ? '做对' : '做错',
+            reasonsOf(r),
+            r.question_id,
+          ];
+        }));
+      toast(`已导出 ${list.length} 条`);
+      return;
+    }
+    await pdf.buildRecords({
+      title: `${s.display_name} · 练习记录`,
+      lines: [
+        `共 ${list.length} 条 · 做对 ${list.filter(r => r.result === 'correct').length} 条`
+        + (wrongOnly ? ' · 只含错题' : '')
+        + (recFilter === 'set' ? ' · 只含作业' : recFilter === 'own' ? ' · 只含自练' : ''),
+        `导出于 ${new Date().toLocaleString('zh-CN')}`,
+      ],
+      items: list.map(r => {
+        const q = DATA.questions.find(x => x.id === r.question_id);
+        const ok = r.result === 'correct';
+        return {
+          label: q ? skillName(q.s) : r.question_id,
+          note: q ? LEVEL[q.x] || q.x : '',
+          date: day(r.created_at),
+          verdict: { text: ok ? '做对' : '做错', ok },
+          images: q ? q.i.map(src => B + src) : [],
+          solution: q ? (q.r || []).map(src => B + src) : [],
+          facts: [
+            ['他填的', r.note || '（没记录）'],
+            ['正确答案', q ? q.a : ''],
+            ['错因', reasonsOf(r)],
+            ['来源', sourceOf(r)],
+          ],
+        };
+      }),
+      fileName: `${name}.pdf`,
+      onProgress: (i, n) => { btn.textContent = `生成中 ${i}/${n}`; },
+    });
+    toast(`已导出 ${list.length} 条`);
+  } catch (err) {
+    toast('导出失败：' + (err.message || err));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = was;
   }
 }
 

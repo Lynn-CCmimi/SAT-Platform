@@ -1,9 +1,9 @@
-import * as db from './db.js?v=f14419c1';
-import * as assign from './assign.js?v=f14419c1';
-import * as photos from './photos.js?v=f14419c1';
-import * as analysis from './analysis.js?v=f14419c1';
-import * as pdf from './pdf.js?v=f14419c1';
-import * as history from './history.js?v=f14419c1';
+import * as db from './db.js?v=19d06758';
+import * as assign from './assign.js?v=19d06758';
+import * as photos from './photos.js?v=19d06758';
+import * as analysis from './analysis.js?v=19d06758';
+import * as pdf from './pdf.js?v=19d06758';
+import * as history from './history.js?v=19d06758';
 
 const B = 'data/bank/';
 const LEVEL = { easy: '简单', medium: '中等', hard: '困难' };
